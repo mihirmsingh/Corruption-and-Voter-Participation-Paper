@@ -1,0 +1,175 @@
+---
+title: "PPOL 5200: Measuring the Effect of Perceived Corruption on Voter Participation in the United States"
+author: "Lily Liau & Mihir Singh"
+date: "2026-12-07"
+output: pdf_document
+---
+
+```{r message = FALSE, include = FALSE}
+library(stargazer)
+library(tidyverse)
+
+dta <- readRDS('wvs_usa.rds')
+colnames(dta)
+new_dta <- na.omit(dta[, c('Q222', 'Q112', 'Q199', 'Q213', 'Q223', 'Q261', 'Q262', 'Q260', 'Q275', 'Q288', 'Q164', 'Q290')])
+df <- new_dta %>%
+  rename(
+    vote = Q222,
+    corruption = Q112,
+    political_interest = Q199,
+    donate = Q213,
+    party = Q223,
+    birth_year = Q261,
+    age = Q262,
+    sex = Q260,
+    education = Q275,
+    income = Q288,
+    religiousity = Q164,
+    ethnicity = Q290
+  )
+```
+
+```{r message = FALSE, include = FALSE}
+df$ethnicityRecode <- factor(df$ethnicity,
+                             levels = c("840001", "840002", "840003", "840004", "840005"),
+                             labels = c("White, non-Hispanic", "Black, non-Hispanic", "Other, Non-Hispanic", "Hispanic", "Two plus, non-Hispanic"))
+
+df$partyRecode <- factor(df$party,
+                         levels = c("5", "840001", "840002", "840004", "840006"),
+                         labels = c("Other", "Republican", "Democrat", "Libertarian", "Green Party"),
+                         exclude = c("-2", "-1"))
+
+# Check only numeric columns
+df_clean <- df %>%
+  filter(if_all(where(is.numeric), ~ is.na(.x) | !(.x %in% c(-1, -2))))
+
+
+df_clean$voteRecode <- ifelse(df_clean$vote == 3, 0, 1)
+df_clean$partyRecode <- relevel(as.factor(df_clean$partyRecode), ref = "Democrat")
+df_clean$Female <- ifelse(df_clean$sex == 2, 1, 0)
+df <- df_clean
+```
+
+
+```{r message = FALSE, include = FALSE}
+# base probit
+vote_model1 <- lm(voteRecode ~ corruption, df)
+summary(vote_model1)
+
+# including
+vote_model2 <- glm(voteRecode ~ corruption + political_interest + partyRecode + age + I(age^2) + Female + education + income + religiousity + ethnicityRecode + corruption * political_interest, family = binomial(link = "probit"), df)
+summary(vote_model2)
+
+
+vote_model2LPM <- lm(voteRecode ~ corruption + political_interest + partyRecode + age + I(age^2) + Female + education + income + religiousity + ethnicityRecode + corruption * political_interest, df)
+summary(vote_model2LPM)
+```
+
+#### Question
+Does a citizen's perception of government corruption impact their likelihood of voting?
+
+#### Summary
+Using World Values Survey Data (2017), we find a statistically significant relationship between perceived corruption and voting propensity, in both Linear Probability Model (LPM) and Probit regressions. [^1] Under the LPM, a one-point increase in perceived corruption (1-10 scale) corresponds with a 2% increase in likelihood to vote. Certain demographic characteristics have a significant relationship with likelihood to vote: “other” party affiliation, education, income, and being Hispanic or of “other” races under both full models. There is also a statistically significant relationship between corruption and political interest in both models.
+
+#### Background
+As measured by Gallup in Sept. 2026, people’s distrust in institutions and their perception of government corruption has skyrocketed. [^2] This rise is perceived government corruption has significant consequences for our government, as political participation from all Americans is crucial for a fully representative and functioning democracy. However, it is debated which direction perceived corruption shifts political participation. One could argue that when people think their government is corrupt, they take more political action in order to fight back against such injustice. However, others hypothesize that when people think their government is corrupt, they will decrease their political actions, as they feel it will not matter in the larger picture. We hypothesize that higher perception of corruption would correspond to a lower likelihood to vote in the US.
+
+#### Methods
+We present three models. In the first, the likelihood to vote is a function of perceived corruption.
+
+$$Vote_i = \beta_0 + \beta_1PerceivedCorruption_i + \epsilon_i$$
+
+However, voting propensity is also a function of demographics; it is well documented that women, older, more educated, and higher income people are more likely to vote. [^3] Thus, we control for several demographic characteristics, such as gender, education level, income level, religiosity, and ethnicity. This model is a linear probability model (LPM), which applies standard OLS regression to a binary outcome — in this case, voting or not voting. Fitted values can be interpreted as predicted probabilities.
+
+$$
+\begin{aligned}
+Vote_i = \; & \beta_0 + \beta_1 PerceivedCorruption_i + \beta_2 PoliticalInterest_i \\
+& + \beta_3 PartyID_i + \beta_4 Age_i + \beta_5 Age_i^2 + \beta_6 Female_i \\
+& + \beta_7 Education_i + \beta_8 Income_i + \beta_9 Religiosity_i + \beta_{10} Ethnicity_i \\
+& + \beta_{11} \, PerceivedCorruption_i \times PoliticalInterest_i + \epsilon_i
+\end{aligned}
+$$
+
+However, LPMs are largely limited in analysis due to their unbounded nature and linear fit. When running the regression above, the minimum voting propensity value was -1.14, while the maximum was 0.54. These probabilities do not make sense, signifying that a LPM is not the best model. LPMs are also linear in nature, and thus every one unit change in an independent variable is associated with a specific numerical change in the dependent variable. However, some changes are best measured in marginal effects: a one unit change in a very high or low X value likely results in a different Y than an average X value will. 
+
+Due to these limitations, we further specified the model by changing to a probit model. Probit regressions use the cumulative distribution function of a standard normal distribution. In doing so, results are constrained between 0 and 1, and effects can be measured marginally rather than strictly per-unit.
+$$
+\begin{aligned}
+\Pr(Vote_i = 1) = \Phi\big(\; & \beta_0 + \beta_1 PerceivedCorruption_i + \beta_2 PoliticalInterest_i \\
+& + \beta_3 PartyID_i + \beta_4 Age_i + \beta_5 Age_i^2 + \beta_6 Female_i \\
+& + \beta_7 Education_i + \beta_8 Income_i + \beta_9 Religiosity_i + \beta_{10} Ethnicity_i \\
+& + \beta_{11} \, PerceivedCorruption_i \times PoliticalInterest_i \;\big)
+\end{aligned}
+$$
+
+
+```{r, results='asis', echo = FALSE}
+library(stargazer)
+stargazer(vote_model1, vote_model2LPM, vote_model2,  
+          type = "latex", 
+          column.labels = c("Basic LPM", "Full LPM", "Full Probit"),
+          intercept.bottom = FALSE,
+          intercept.top = TRUE,
+          covariate.labels = c("Constant", "Percieved Corruption", 
+                               "Political Interest Level",
+                               "Party: Other", "Party: Republican", 
+                               "Party: Libertarian", "Party: Green",
+                               "Age", "Squared Age", "Female", "Education Level",
+                               "Income Level", "Religiosity", "Race: Black", 
+                               "Race: Other", "Race: Hispanic", "Race: Two+",
+                               "Corruption x Political Interest"),
+          title = "Regression Results",
+          model.names = FALSE,
+          model.numbers = FALSE,
+          dep.var.labels = "Likelihood to Vote",
+          digits = 2, 
+          no.space = TRUE,
+          header = FALSE, 
+          keep.stat = c("n", "rsq", "ser"))
+```
+
+**Model 1:** In the first model, perceived corruption is a non-significant predictor of voting propensity. A one-point increase in corruption perception, on a 1-10 scale, corresponds with an increase in one’s likelihood to vote by 0.1%. This model excludes demographic factors that are almost certainly causing endogeneity. 
+
+**Model 2:**  This model controls for political interest level, party, age, gender, education, income, religiosity, and race, with an interaction term showing the effect of political interest as corruption perception changes. A one-point increase in corruption perception corresponds with an increase in likelihood to vote by 2%, which is significant at an $\alpha = 0.05$ significance level. Some demographic characteristics also have statistically significant relationships with voting propensity: “Other” party affiliation (non-Democratic, Republican, Green, or Libertarian), age, education and income levels, and being Hispanic or “Other Race”. These all align with conventional wisdom and the existing literature; those who identify themselves outside the political dichotomy of the Democratic and Republican parties would be more likely to think the system as it exists is corrupt, and the effects of income and education on voting patterns are well-documented. A one-point increase in corruption perception corresponds with a 0.01-point decrease in political interest (1-4 scale), which is statistically significant but not substantially significant. 
+
+**Model 3:** The probit model contains the same specification as the full LPM model, but improves our ability to analyze marginal effects. *Perceived corruption is a significant predictor of likelihood to vote under this model.* Additionally, “other” party affiliation, education, income, and being Hispanic or of “other” races are still statistically significant predictors of likelihood to vote, while age is not. There is a significant relationship between perceived corruption and political interest as well; these results are very similar to the full LPM. 
+
+**Discussion:** These results are opposite of our hypothesis: There is a significant relationship between perceived corruption and voting propensity, but it is positive, not negative as we hypothesized. We also demonstrated that the interaction variable, perceived corruption X political interest, is statistically significant. The figure and description below further details the implications of such a relationship.
+
+The graph below shows the relationship between perceived corruption and the predicted probability of voting, disaggregated by levels of political interest. While voting propensity is overall relatively high in this dataset, we can still examine how perceived corruption and political interest impact a person’s likelihood of voting. For example, when perceived corruption is at its highest (10.0), people who are “very interested” in politics are more likely to vote, whereas those who are “not at all interested” are less likely to vote. *The voting gap between politically interested and not-politically interested widens as perceived corruption increases.* 
+
+```{r echo = FALSE, warning = FALSE}
+library(marginaleffects)
+library(ggplot2)
+plot_predictions(
+  vote_model2,
+  condition = list(
+    "corruption",
+    "political_interest" = c(1, 2, 3, 4)
+  ),
+  vcov = FALSE,
+  linewidth = 20
+) +
+  scale_color_discrete(
+    labels = c("Very Interested", "Somewhat Interested", "Not Very Interested", "Not At All Interested")
+  ) +
+  labs(
+    title = "Predicted Probability of Voting by Perceived Corruption & Political Interest",
+    x = "Perceived Corruption (0 = low, 10 = high)",
+    y = "Predicted Probability of Voting",
+    color = "Political Interest"
+  ) +
+  theme_minimal()
+```
+
+
+This study is highly limited by the makeup of the data. While the World Values Survey is highly respected, it is not representative of the U.S. population as a whole. For example, an overwhelming majority of people surveyed reported voting all the time or most of the time. This is inconsistent with American politics, as the average voter turnout rate lies around 50-60%. [^4] People who respond to surveys are also more likely to be urban, higher educated, richer, and possess more free time. This skew within the dataset limits our conclusions, as it cannot be generalized to the larger United States population.
+
+Additionally, this survey relied a lot on “perceived” (e.g., corruption) or “self-reported” data (e.g., income and religiosity). People’s opinions and ratings of themselves can be relative and inaccurate, thus introducing measurement error into multiple of the independent variables. This can cause an attenuation bias, wherein coefficients trend towards 0. 
+
+The final limitation of this study is potential endogeneity and reverse causality. People who dislike a certain president may be more likely to vote and more likely to say the government is corrupt. As this survey was conducted in 2017, while a polarizing president (Donald Trump) was in power, we cannot rule out possible endogeneity. 
+
+[^1]: Haerpfer, C., Inglehart, R., Moreno, A., Welzel, C., Kizilova, K., Diez-Medrano J., M. Lagos, P. Norris, E. Ponarin & B. Puranen (eds.). 2022. World Values Survey: Round Seven - Country-Pooled Datafile Version 5.0. Madrid, Spain & Vienna, Austria: JD Systems Institute & WVSA Secretariat. doi:10.14281/18241.24 
+[^2]: Benedict Vigers, “Record-High 89% in U.S. Say Government Corruption Widespread,” Gallup, September 2, 2026, https://news.gallup.com/poll/713933/record-high-say-government-corruption-widespread.aspx  
+[^3]: Center for American Women and Politics (CAWP), “Vote Turnout by Gender, Race, Age, Education, and Marital Status”, Center for American Women and Politics, Eagleton Institute of Politics, Rutgers University. https://cawp.rutgers.edu/voters-voter-turnout
+[^4]: Ballotpedia. (n.d.). Voter turnout in United States elections. https://ballotpedia.org/Voter_turnout_in_United_States_elections
